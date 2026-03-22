@@ -64,7 +64,7 @@ import java.io.FileWriter
 
 private fun ScanResult.is24GHz(): Boolean = frequency in 2401..2495
 
-private val CSV_HEADER = "ssid,bssid,frequency_mhz,channel,rssi_dbm,latitude,longitude,accuracy_m\n"
+private val CSV_HEADER = "bssid,frequency_mhz,rssi_dbm,latitude,longitude,accuracy_m\n"
 
 fun appendToCsv(context: Context, networks: List<ScanResult>, lat: Double, lon: Double, accuracy: Float): List<String> {
     val dir = context.getExternalFilesDir(null) ?: context.filesDir
@@ -74,9 +74,8 @@ fun appendToCsv(context: Context, networks: List<ScanResult>, lat: Double, lon: 
     FileWriter(file, true).use { writer ->
         if (isNew) writer.write(CSV_HEADER)
         for (n in networks) {
-            val ssid = n.SSID.replace(",", " ").ifBlank { "<hidden>" }
             val bssid = n.BSSID ?: ""
-            val line = "$ssid,$bssid,${n.frequency},${frequencyToChannel(n.frequency)},${n.level},$lat,$lon,${"%.1f".format(accuracy)}"
+            val line = "$bssid,${n.frequency},${n.level},$lat,$lon,${"%.1f".format(accuracy)}"
             writer.write("$line\n")
             newLines += line
         }
@@ -100,9 +99,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
-    var latitude by remember { mutableStateOf<Double?>(null) }
-    var longitude by remember { mutableStateOf<Double?>(null) }
-    var accuracy by remember { mutableStateOf<Float?>(null) }
+    val latitude = remember { mutableStateOf<Double?>(null) }
+    val longitude = remember { mutableStateOf<Double?>(null) }
+    val accuracy = remember { mutableStateOf<Float?>(null) }
     var permissionGranted by remember { mutableStateOf(false) }
     var networks by remember { mutableStateOf<List<ScanResult>>(emptyList()) }
     var rowsWritten by remember { mutableIntStateOf(0) }
@@ -123,10 +122,6 @@ fun MainScreen() {
                 permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
     }
 
-    val latRef = remember { mutableStateOf<Double?>(null) }
-    val lonRef = remember { mutableStateOf<Double?>(null) }
-    val accRef = remember { mutableStateOf<Float?>(null) }
-
     if (permissionGranted) {
         val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
         val locationRequest = remember {
@@ -138,12 +133,9 @@ fun MainScreen() {
             object : LocationCallback() {
                 override fun onLocationResult(result: LocationResult) {
                     val loc = result.lastLocation ?: return
-                    latitude = loc.latitude
-                    longitude = loc.longitude
-                    accuracy = loc.accuracy
-                    latRef.value = loc.latitude
-                    lonRef.value = loc.longitude
-                    accRef.value = loc.accuracy
+                    latitude.value = loc.latitude
+                    longitude.value = loc.longitude
+                    accuracy.value = loc.accuracy
                 }
             }
         }
@@ -161,9 +153,9 @@ fun MainScreen() {
                     val results = wifiManager.scanResults.filter { it.is24GHz() }
                     networks = results.sortedByDescending { it.level }
 
-                    val lat = latRef.value
-                    val lon = lonRef.value
-                    val acc = accRef.value
+                    val lat = latitude.value
+                    val lon = longitude.value
+                    val acc = accuracy.value
                     if (lat != null && lon != null && acc != null && acc < 30f && results.isNotEmpty()) {
                         val written = appendToCsv(context, results, lat, lon, acc)
                         rowsWritten += written.size
@@ -215,9 +207,9 @@ fun MainScreen() {
         } else when (selectedTab) {
             0 -> ScanTab(
                 modifier = Modifier.padding(innerPadding),
-                latitude = latitude,
-                longitude = longitude,
-                accuracy = accuracy,
+                latitude = latitude.value,
+                longitude = longitude.value,
+                accuracy = accuracy.value,
                 networks = networks,
                 rowsWritten = rowsWritten,
                 lastWriteLogged = lastWriteLogged
@@ -249,7 +241,7 @@ fun ScanTab(
         ) {
             Text(text = "GPS Location", style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(4.dp))
-            if (latitude == null) {
+            if (latitude == null || accuracy == null) {
                 Text(text = "Acquiring location…", style = MaterialTheme.typography.bodyMedium)
             } else {
                 Text(
@@ -257,7 +249,7 @@ fun ScanTab(
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodyMedium
                 )
-                val accColor = if (accuracy!! < 30f) Color(0xFF2E7D32) else Color(0xFFE65100)
+                val accColor = if (accuracy < 30f) Color(0xFF2E7D32) else Color(0xFFE65100)
                 Text(
                     text = "Accuracy: ±%.1f m".format(accuracy),
                     style = MaterialTheme.typography.bodySmall,
@@ -395,7 +387,6 @@ fun LogTab(modifier: Modifier = Modifier, lines: List<String>) {
 
 @Composable
 fun NetworkRow(network: ScanResult) {
-    val ssid = network.SSID.takeIf { it.isNotBlank() } ?: "<hidden>"
     val rssi = network.level
     val signalBars = when {
         rssi >= -55 -> "████"
@@ -420,13 +411,12 @@ fun NetworkRow(network: ScanResult) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = ssid,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = network.BSSID ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace
             )
             Text(
-                text = "Ch ${frequencyToChannel(network.frequency)}  ${network.frequency} MHz",
+                text = "${network.frequency} MHz",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
                 fontFamily = FontFamily.Monospace
@@ -447,10 +437,4 @@ fun NetworkRow(network: ScanResult) {
             )
         }
     }
-}
-
-private fun frequencyToChannel(freq: Int): Int = when {
-    freq == 2484 -> 14
-    freq < 2484  -> (freq - 2407) / 5
-    else         -> 0
 }
