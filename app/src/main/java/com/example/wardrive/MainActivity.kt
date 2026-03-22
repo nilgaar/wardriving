@@ -66,7 +66,13 @@ private fun ScanResult.is24GHz(): Boolean = frequency in 2401..2495
 
 private val CSV_HEADER = "bssid,frequency_mhz,rssi_dbm,latitude,longitude,accuracy_m\n"
 
-fun appendToCsv(context: Context, networks: List<ScanResult>, lat: Double, lon: Double, accuracy: Float): List<String> {
+fun appendToCsv(
+    context: Context,
+    networks: List<ScanResult>,
+    lat: Double,
+    lon: Double,
+    accuracy: Float
+): List<String> {
     val dir = context.getExternalFilesDir(null) ?: context.filesDir
     val file = File(dir, "wardrive.csv")
     val isNew = !file.exists()
@@ -123,7 +129,8 @@ fun MainScreen() {
     }
 
     if (permissionGranted) {
-        val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
+        val fusedLocationClient =
+            remember { LocationServices.getFusedLocationProviderClient(context) }
         val locationRequest = remember {
             LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
                 .setMinUpdateIntervalMillis(1000L)
@@ -140,7 +147,11 @@ fun MainScreen() {
             }
         }
         DisposableEffect(Unit) {
-            fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper())
+            fusedLocationClient.requestLocationUpdates(
+                locationRequest,
+                locationCallback,
+                Looper.getMainLooper()
+            )
             onDispose { fusedLocationClient.removeLocationUpdates(locationCallback) }
         }
 
@@ -166,7 +177,10 @@ fun MainScreen() {
                     }
                 }
             }
-            context.registerReceiver(receiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
+            context.registerReceiver(
+                receiver,
+                IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+            )
             wifiManager.startScan()
             onDispose { context.unregisterReceiver(receiver) }
         }
@@ -214,6 +228,7 @@ fun MainScreen() {
                 rowsWritten = rowsWritten,
                 lastWriteLogged = lastWriteLogged
             )
+
             1 -> LogTab(
                 modifier = Modifier.padding(innerPadding),
                 lines = tailLines
@@ -393,14 +408,14 @@ fun NetworkRow(network: ScanResult) {
         rssi >= -65 -> "███░"
         rssi >= -75 -> "██░░"
         rssi >= -85 -> "█░░░"
-        else        -> "░░░░"
+        else -> "░░░░"
     }
     val signalColor = when {
         rssi >= -55 -> Color(0xFF2E7D32)
         rssi >= -65 -> Color(0xFF558B2F)
         rssi >= -75 -> Color(0xFFF9A825)
         rssi >= -85 -> Color(0xFFE65100)
-        else        -> Color(0xFFB71C1C)
+        else -> Color(0xFFB71C1C)
     }
 
     Row(
