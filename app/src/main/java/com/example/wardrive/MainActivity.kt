@@ -11,6 +11,7 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,14 +31,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,6 +96,19 @@ fun appendToCsv(
     return newLines
 }
 
+fun shareCsv(context: Context) {
+    val dir = context.getExternalFilesDir(null) ?: context.filesDir
+    val file = File(dir, "wardrive.csv")
+    if (!file.exists()) return
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/csv"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Export wardrive.csv"))
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,6 +149,11 @@ fun MainScreen() {
     }
 
     if (permissionGranted) {
+        DisposableEffect(Unit) {
+            context.startForegroundService(Intent(context, WardriveForegroundService::class.java))
+            onDispose { context.stopService(Intent(context, WardriveForegroundService::class.java)) }
+        }
+
         val fusedLocationClient =
             remember { LocationServices.getFusedLocationProviderClient(context) }
         val locationRequest = remember {
@@ -231,7 +256,14 @@ fun MainScreen() {
 
             1 -> LogTab(
                 modifier = Modifier.padding(innerPadding),
-                lines = tailLines
+                lines = tailLines,
+                onExport = { shareCsv(context) },
+                onClear = {
+                    val dir = context.getExternalFilesDir(null) ?: context.filesDir
+                    File(dir, "wardrive.csv").delete()
+                    tailLines = emptyList()
+                    rowsWritten = 0
+                }
             )
         }
     }
@@ -338,8 +370,26 @@ fun ScanTab(
 }
 
 @Composable
-fun LogTab(modifier: Modifier = Modifier, lines: List<String>) {
+fun LogTab(modifier: Modifier = Modifier, lines: List<String>, onExport: () -> Unit, onClear: () -> Unit) {
     val listState = rememberLazyListState()
+    var showClearDialog by remember { mutableStateOf(false) }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Clear CSV?") },
+            text = { Text("This will permanently delete wardrive.csv and all recorded data. This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { showClearDialog = false; onClear() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     LaunchedEffect(lines.size) {
         if (lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
@@ -362,6 +412,22 @@ fun LogTab(modifier: Modifier = Modifier, lines: List<String>) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )
+            Spacer(modifier = Modifier.padding(horizontal = 8.dp))
+            OutlinedButton(
+                onClick = { showClearDialog = true },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null)
+                Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                Text("Clear", style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+            Button(onClick = onExport, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                Icon(Icons.Default.Share, contentDescription = null)
+                Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                Text("Export", style = MaterialTheme.typography.labelMedium)
+            }
         }
 
         HorizontalDivider()
